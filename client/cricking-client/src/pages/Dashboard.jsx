@@ -1,138 +1,90 @@
-import { useEffect, useState } from "react";
-import API from "../api/api";
+import { Link } from "react-router-dom";
+import MatchCard from "../components/MatchCard";
+import { Avatar, Empty, PageHeader, Skeleton, Stat } from "../components/ui";
+import { useAuth } from "../lib/auth";
+import useApi from "../lib/useApi";
 
-function Dashboard() {
+export default function Dashboard() {
+  const { user } = useAuth();
+  const teams = useApi("/teams", []);
+  const matches = useApi("/matches/public", []);
+  const grounds = useApi("/grounds", []);
 
-  const [teams, setTeams] = useState([]);
-  const [matches, setMatches] = useState([]);
-  const [grounds, setGrounds] = useState([]);
-  const [loading, setLoading] = useState(true);
-
-  const fetchData = async () => {
-
-    try {
-
-      const teamRes = await API.get("/teams");
-      const matchRes = await API.get("/matches/public");
-      const groundRes = await API.get("/grounds");
-
-      setTeams(teamRes.data);
-      setMatches(matchRes.data);
-      setGrounds(groundRes.data);
-
-    } catch (err) {
-
-      console.log(err);
-
-    } finally {
-
-      setLoading(false);
-
-    }
-
-  };
-
-  useEffect(() => {
-    fetchData();
-  }, []);
-
-  const liveMatches = matches.filter(m => m.status === "live");
-
-  if (loading) {
-    return (
-      <div className="min-h-screen bg-gray-100 flex items-center justify-center">
-        Loading Dashboard...
-      </div>
-    );
-  }
+  const loading = teams.loading || matches.loading || grounds.loading;
+  const myTeam = teams.data.find((t) => t.players?.some((p) => p._id === user._id));
+  const live = matches.data.filter((m) => m.status === "live");
+  const recent = matches.data.slice(0, 6);
 
   return (
+    <div className="container-page py-12">
+      <PageHeader
+        eyebrow="Dashboard"
+        title={`Hey, ${user.name.split(" ")[0]}`}
+        description="Your team, live action and what's coming up."
+        action={<Link to="/matches" className="btn-primary">New match</Link>}
+      />
 
-    <div className="min-h-screen bg-gray-100 p-10">
-
-      <h1 className="text-3xl font-bold mb-10">
-        🏏 CricKing Dashboard
-      </h1>
-
-      {/* Stats Cards */}
-
-      <div className="grid md:grid-cols-4 gap-6 mb-12">
-
-        <div className="bg-white p-6 rounded-lg shadow">
-          <h2 className="text-gray-500 font-semibold">Teams</h2>
-          <p className="text-4xl font-bold mt-2">{teams.length}</p>
-        </div>
-
-        <div className="bg-white p-6 rounded-lg shadow">
-          <h2 className="text-gray-500 font-semibold">Matches</h2>
-          <p className="text-4xl font-bold mt-2">{matches.length}</p>
-        </div>
-
-        <div className="bg-white p-6 rounded-lg shadow">
-          <h2 className="text-gray-500 font-semibold">Grounds</h2>
-          <p className="text-4xl font-bold mt-2">{grounds.length}</p>
-        </div>
-
-        <div className="bg-white p-6 rounded-lg shadow">
-          <h2 className="text-gray-500 font-semibold">Live Matches</h2>
-          <p className="text-4xl font-bold text-red-600 mt-2">
-            {liveMatches.length}
-          </p>
-        </div>
-
-      </div>
-
-      {/* Recent Matches */}
-
-      <div className="bg-white p-6 rounded-lg shadow">
-
-        <h2 className="text-xl font-bold mb-4">
-          Recent Matches
-        </h2>
-
-        {matches.length === 0 ? (
-
-          <p className="text-gray-500">No matches yet</p>
-
+      <div className="mb-10 grid grid-cols-2 gap-4 lg:grid-cols-4">
+        {loading ? (
+          [0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-28" />)
         ) : (
-
-          <div className="space-y-3">
-
-            {matches.slice(0,5).map(match => (
-
-              <div
-                key={match._id}
-                className="flex justify-between border-b pb-2"
-              >
-
-                <span>
-                  {match.teamA?.name} vs {match.teamB?.name}
-                </span>
-
-                <span
-                  className={`text-sm px-2 py-1 rounded ${
-                    match.status === "live"
-                      ? "bg-red-500 text-white"
-                      : "bg-gray-300"
-                  }`}
-                >
-                  {match.status || "scheduled"}
-                </span>
-
-              </div>
-
-            ))}
-
-          </div>
-
+          <>
+            <Stat label="Live now" value={live.length} accent={live.length > 0} />
+            <Stat label="Matches" value={matches.data.length} />
+            <Stat label="Teams" value={teams.data.length} />
+            <Stat label="Grounds" value={grounds.data.length} />
+          </>
         )}
-
       </div>
 
+      <div className="grid gap-8 lg:grid-cols-[1fr_320px]">
+        <section>
+          <h2 className="mb-4 text-lg font-semibold text-white">{live.length ? "Live and recent" : "Recent matches"}</h2>
+          {loading ? (
+            <div className="grid gap-4 sm:grid-cols-2">{[0, 1].map((i) => <Skeleton key={i} className="h-52" />)}</div>
+          ) : recent.length ? (
+            <div className="grid gap-4 sm:grid-cols-2">
+              {[...live, ...recent.filter((m) => m.status !== "live")].slice(0, 6).map((m) => <MatchCard key={m._id} match={m} />)}
+            </div>
+          ) : (
+            <Empty title="No matches yet" action={<Link to="/matches" className="btn-primary">Create a match</Link>}>
+              Set up a fixture between two teams and start scoring.
+            </Empty>
+          )}
+        </section>
+
+        <aside>
+          <h2 className="mb-4 text-lg font-semibold text-white">Your team</h2>
+          {loading ? (
+            <Skeleton className="h-48" />
+          ) : myTeam ? (
+            <div className="card p-5">
+              <div className="flex items-center gap-3">
+                <Avatar name={myTeam.name} size="lg" />
+                <div className="min-w-0">
+                  <p className="truncate font-semibold text-white">{myTeam.name}</p>
+                  <p className="text-xs text-zinc-500">
+                    {myTeam.captain?._id === user._id ? "You're the captain" : `Captain: ${myTeam.captain?.name}`}
+                  </p>
+                </div>
+              </div>
+              <ul className="mt-5 space-y-2.5 border-t border-white/[0.06] pt-4">
+                {myTeam.players.map((p) => (
+                  <li key={p._id} className="flex items-center gap-2.5 text-sm text-zinc-300">
+                    <Avatar name={p.name} size="sm" />
+                    <span className="truncate">{p.name}</span>
+                    {p._id === myTeam.captain?._id && <span className="ml-auto text-[11px] font-semibold text-pitch-400">C</span>}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : (
+            <Empty title="You're not in a team" action={<Link to="/teams" className="btn-secondary">Browse teams</Link>}>
+              Create one or join an existing squad.
+            </Empty>
+          )}
+        </aside>
+      </div>
     </div>
-
   );
-
 }
-
-export default Dashboard;
