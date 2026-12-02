@@ -1,88 +1,75 @@
 const Match = require("../models/Match");
+const Team = require("../models/Team");
+const Score = require("../models/Score");
+const { canScore } = require("../utils/permissions");
 
-// CREATE MATCH
+const withTeams = (query) => query.populate("teamA", "name").populate("teamB", "name");
+
+// POST /api/matches/create
 exports.createMatch = async (req, res) => {
-  try {
+  const { teamA, teamB, venue, matchDate } = req.body;
 
-    const { teamA, teamB, venue, matchDate, visibility } = req.body;
+  const found = await Team.countDocuments({ _id: { $in: [teamA, teamB] } });
+  if (found !== 2) return res.status(404).json({ message: "One of the teams does not exist" });
 
-    let accessCode = null;
-
-    // If match is private, generate access code
-    if (visibility === "private") {
-      accessCode = Math.random().toString(36).substring(2, 8).toUpperCase();
-    }
-
-    const match = await Match.create({
-      teamA,
-      teamB,
-      venue,
-      matchDate,
-      visibility,
-      accessCode
-    });
-
-    res.status(201).json(match);
-
-  } catch (error) {
-    res.status(500).json({ error: error.message });
-  }
+  const match = await Match.create({
+    teamA, teamB, venue, matchDate, visibility: "public", createdBy: req.user._id,
+  });
+  res.status(201).json(await withTeams(Match.findById(match._id)));
 };
 
-
-// GET MATCH DETAILS
-exports.getMatch = async (req, res) => {
-  try {
-
-    const match = await Match.findById(req.params.id)
-      .populate("teamA")
-      .populate("teamB");
-
-    if (!match) {
-      return res.status(404).json({ message: "Match not found" });
-    }
-
-    res.json(match);
-
-  } catch (error) {
-    res.status(500).json({ error: error.message });
-  }
-};
-
-
-// GET ALL PUBLIC MATCHES
+// GET /api/matches/public — newest first, with the current score attached.
 exports.getPublicMatches = async (req, res) => {
-  try {
+  const matches = await withTeams(Match.find({ visibility: "public" }).sort({ createdAt: -1 })).lean();
+  const scores = await Score.find({ match: { $in: matches.map((m) => m._id) } })
+    .select("match runs wickets overs balls target")
+    .lean();
+  const byMatch = new Map(scores.map((s) => [String(s.match), s]));
 
-    const matches = await Match.find({ visibility: "public" })
-      .populate("teamA", "name")
-      .populate("teamB", "name");
-
-    res.json(matches);
-
-  } catch (error) {
-    res.status(500).json({ error: error.message });
-  }
+  res.json(matches.map((m) => ({ ...m, score: byMatch.get(String(m._id)) || null })));
 };
 
-exports.startMatch = async (req, res) => {
+// GET /api/matches/:id — public, so spectators can follow along.
+// canScore tells the client whether to show the scoring controls.
+exports.getMatch = async (req, res) => {
+  const match = await withTeams(Match.findById(req.params.id)).lean();
+  if (!match) return res.status(404).json({ message: "Match not found" });
 
-  try {
+  res.json({ ...match, canScore: await canScore(match, req.user) });
+};
 
-    const match = await Match.findById(req.params.id);
-
-    if (!match) {
-      return res.status(404).json({ message: "Match not found" });
-    }
-
-    match.status = "live";
-
-    await match.save();
-
-    res.json(match);
-
-  } catch (error) {
-    res.status(500).json({ error: error.message });
+// Moves a match between states. Sends the error response itself and returns
+// null when the change is not allowed; otherwise returns the saved match.
+async function setStatus(req, res, from, to) {
+  const match = await Match.findById(req.params.id);
+  if (!match) {
+    res.status(404).json({ message: "Match not found" });
+    return null;
+  }
+  if (!(await canScore(match, req.user))) {
+    res.status(403).json({ message: "Only the match creator or a team captain can do this" });
+    return null;
+  }
+  if (!from.includes(match.status || "scheduled")) {
+    res.status(400).json({ message: `Match is already ${match.status}` });
+    return null;
   }
 
+  match.status = to;
+  await match.save();
+  return match;
+}
+
+// PATCH /api/matches/start/:id
+exports.startMatch = async (req, res) => {
+  const match = await setStatus(req, res, ["scheduled"], "live");
+  if (match) res.json(match);
+};
+
+// PATCH /api/matches/end/:id
+exports.endMatch = async (req, res) => {
+  const match = await setStatus(req, res, ["live"], "completed");
+  if (!match) return;
+  req.app.get("io")?.to(String(match._id)).emit("matchStatus", { status: match.status });
+  res.json(match);
 };

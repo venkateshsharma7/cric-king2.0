@@ -1,27 +1,14 @@
 const Batsman = require("../models/Batsman");
 const Bowler = require("../models/Bowler");
+const Score = require("../models/Score");
 
+// GET /api/scorecard/:matchId
 exports.getScorecard = async (req, res) => {
-
-  try {
-
-    const matchId = req.params.matchId;
-
-    const batsmen = await Batsman.find({ match: matchId });
-
-    const bowlers = await Bowler.find({ match: matchId });
-
-    res.json({
-      batsmen,
-      bowlers
-    });
-
-  } catch (error) {
-
-    res.status(500).json({
-      error: error.message
-    });
-
-  }
-
+  const match = req.params.matchId;
+  const [score, batsmen, bowlers] = await Promise.all([
+    Score.findOne({ match }).lean(),
+    Batsman.find({ match }).lean(),
+    Bowler.find({ match }).lean(),
+  ]);
+  res.json({ score, batsmen, bowlers });
 };

@@ -1,20 +1,20 @@
 const express = require("express");
 const router = express.Router();
 
-const protect = require("../middleware/authMiddleware");
-
-const { startMatch } = require("../controllers/matchController");
-
+const { protect, optionalAuth } = require("../middleware/authMiddleware");
+const { validate } = require("../middleware/validate");
 const {
   createMatch,
   getMatch,
-  getPublicMatches
+  getPublicMatches,
+  startMatch,
+  endMatch,
 } = require("../controllers/matchController");
 
-
-router.post("/create", protect, createMatch);
+router.post("/create", protect, validate("createMatch"), createMatch);
 router.get("/public", getPublicMatches);
-router.get("/:id", protect, getMatch);
-router.patch("/start/:id", startMatch);
+router.patch("/start/:id", protect, startMatch);
+router.patch("/end/:id", protect, endMatch);
+router.get("/:id", optionalAuth, getMatch);
 
 module.exports = router;

@@ -2,74 +2,41 @@ const User = require("../models/User");
 const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
 
+function publicUser(user) {
+  return { _id: user._id, name: user.name, email: user.email, role: user.role };
+}
 
+function signToken(user) {
+  return jwt.sign({ id: user._id }, process.env.JWT_SECRET, { expiresIn: "7d" });
+}
+
+// POST /api/auth/register — creates the account and signs the user in.
 exports.registerUser = async (req, res) => {
-  try {
+  const { name, email, password } = req.body;
 
-    const { name, email, password } = req.body;
-
-    const existingUser = await User.findOne({ email });
-
-    if (existingUser) {
-      return res.status(400).json({ message: "User already exists" });
-    }
-
-    const salt = await bcrypt.genSalt(10);
-    const hashedPassword = await bcrypt.hash(password, salt);
-
-    const user = await User.create({
-      name,
-      email,
-      password: hashedPassword
-    });
-
-    // remove password before sending response
-    user.password = undefined;
-
-    res.status(201).json({
-      message: "User registered successfully",
-      user
-    });
-
-  } catch (error) {
-    res.status(500).json({ error: error.message });
+  if (await User.exists({ email })) {
+    return res.status(409).json({ message: "An account with this email already exists" });
   }
+
+  const hashedPassword = await bcrypt.hash(password, 10);
+  const user = await User.create({ name, email, password: hashedPassword });
+
+  res.status(201).json({ token: signToken(user), user: publicUser(user) });
 };
 
-
-
+// POST /api/auth/login — same message for unknown email and wrong password,
+// so the endpoint does not reveal which emails are registered.
 exports.loginUser = async (req, res) => {
-  try {
+  const { email, password } = req.body;
 
-    const { email, password } = req.body;
+  const user = await User.findOne({ email });
+  const ok = user && (await bcrypt.compare(password, user.password));
+  if (!ok) return res.status(401).json({ message: "Invalid email or password" });
 
-    const user = await User.findOne({ email });
+  res.json({ token: signToken(user), user: publicUser(user) });
+};
 
-    if (!user) {
-      return res.status(400).json({ message: "Invalid credentials" });
-    }
-
-    const isMatch = await bcrypt.compare(password, user.password);
-
-    if (!isMatch) {
-      return res.status(400).json({ message: "Invalid credentials" });
-    }
-
-    const token = jwt.sign(
-      { id: user._id },
-      process.env.JWT_SECRET,
-      { expiresIn: "7d" }
-    );
-
-    // remove password before sending response
-    user.password = undefined;
-
-    res.json({
-      token,
-      user
-    });
-
-  } catch (error) {
-    res.status(500).json({ error: error.message });
-  }
+// GET /api/auth/me
+exports.me = async (req, res) => {
+  res.json({ user: publicUser(req.user) });
 };

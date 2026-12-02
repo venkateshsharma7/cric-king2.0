@@ -4,12 +4,19 @@ const bowlerSchema = new mongoose.Schema({
 
   match: {
     type: mongoose.Schema.Types.ObjectId,
-    ref: "Match"
+    ref: "Match",
+    index: true
   },
 
   playerName: String,
 
   overs: {
+    type: Number,
+    default: 0
+  },
+
+  // Legal deliveries bowled; overs are derived from this (balls / 6).
+  balls: {
     type: Number,
     default: 0
   },

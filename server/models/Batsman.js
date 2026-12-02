@@ -4,7 +4,8 @@ const batsmanSchema = new mongoose.Schema({
 
   match: {
     type: mongoose.Schema.Types.ObjectId,
-    ref: "Match"
+    ref: "Match",
+    index: true
   },
 
   playerName: String,
@@ -27,6 +28,11 @@ const batsmanSchema = new mongoose.Schema({
   sixes: {
     type: Number,
     default: 0
+  },
+
+  out: {
+    type: Boolean,
+    default: false
   }
 
 });

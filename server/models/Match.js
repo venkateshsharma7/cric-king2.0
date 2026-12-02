@@ -30,6 +30,11 @@ const matchSchema = new mongoose.Schema(
     default: "public"
   },
 
+  createdBy: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: "User"
+  },
+
   status: {
     type: String,
     enum: ["scheduled", "live", "completed"],

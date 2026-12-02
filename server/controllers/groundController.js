@@ -1,36 +1,12 @@
 const Ground = require("../models/Ground");
 
-// CREATE GROUND
+// POST /api/grounds/create
 exports.createGround = async (req, res) => {
-  try {
-
-    const { name, location, pricePerHour, amenities } = req.body;
-
-    const ground = await Ground.create({
-      name,
-      location,
-      pricePerHour,
-      amenities,
-      owner: req.user._id
-    });
-
-    res.status(201).json(ground);
-
-  } catch (error) {
-    res.status(500).json({ error: error.message });
-  }
+  const ground = await Ground.create({ ...req.body, owner: req.user._id });
+  res.status(201).json(ground);
 };
 
-
-// GET ALL GROUNDS
+// GET /api/grounds
 exports.getGrounds = async (req, res) => {
-  try {
-
-    const grounds = await Ground.find();
-
-    res.json(grounds);
-
-  } catch (error) {
-    res.status(500).json({ error: error.message });
-  }
+  res.json(await Ground.find().select("-owner").sort({ createdAt: -1 }));
 };
